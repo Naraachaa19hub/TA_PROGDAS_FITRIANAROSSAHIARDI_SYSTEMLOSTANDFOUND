@@ -1,4 +1,3 @@
-
 import customtkinter as ctk
 from tkinter import messagebox
 from PIL import Image, ImageTk
@@ -23,7 +22,7 @@ TEKS = "#4C5143"
 class HilangMuluApk(ctk.CTk):
 
     def __init__(self):
-        super().__init__()
+        super().__init__() #M4 Inheritance
         self.title("HilangMulu - Lost & Found")
         self.geometry("1100x700") #addjust size di awal
         self.minsize(900, 600)
@@ -265,7 +264,9 @@ class HilangMuluApk(ctk.CTk):
             ("🌷 FOUND", "Laporkan barang yang ditemukan.",
              lambda: self.tampilkan_laporan("FOUND")),
             ("📋 Cari Barang", "Telusuri laporan barang.",
-             self.tampilkan_pencarian)
+             self.tampilkan_pencarian),
+            ("🌼 Barang Ditemukan", "Lihat laporan yang sudah selesai.",
+             self.tampilkan_barang_ditemukan)
         ]
 
         for i, (judul, deskripsi, fungsi) in enumerate(menu):
@@ -387,7 +388,7 @@ class HilangMuluApk(ctk.CTk):
     # FOTO DAN SIMPAN LAPORAN
 
     def unggah_foto(self):
-        path = pilih_foto(self)
+        path = pilih_foto(self) #function untuk memilih foto dari laptop, dan akan mengembalikan path foto yang dipilih M3
         if not path:
             return
 
@@ -399,7 +400,7 @@ class HilangMuluApk(ctk.CTk):
             image=self.preview_image
         )
 
-    def simpan_laporan(self, jenis):
+    def simpan_laporan(self, jenis): #Database Processing 
         data = [
             self.input_nama_barang.get().strip(),
             self.input_kategori.get(),
@@ -436,7 +437,7 @@ class HilangMuluApk(ctk.CTk):
                 *data, self.foto_terpilih, "Aktif"
             ))
 
-            connection.commit()
+            connection.commit() #Transaksi Database M5
             messagebox.showinfo(
                 "Berhasil 🌷", f"Laporan {jenis} berhasil disimpan!"
             )
@@ -492,6 +493,60 @@ class HilangMuluApk(ctk.CTk):
         )
 
         self.muat_daftar_barang()
+
+    def tampilkan_barang_ditemukan(self):
+        """Menampilkan semua laporan yang statusnya sudah Ditemukan."""
+        self.bersihkan()
+        self.header(
+            "🌼 Dashboard Barang Ditemukan",
+            "← Dashboard", self.tampilkan_dashboard
+        )
+
+        self.label(
+            self, "Riwayat barang yang sudah berhasil ditemukan 🌷",
+            16, COKELAT
+        ).pack(anchor="w", padx=30, pady=(15, 0))
+
+        self.area_barang = ctk.CTkScrollableFrame(
+            self, fg_color=BG
+        )
+        self.area_barang.pack(
+            fill="both", expand=True, padx=25, pady=15
+        )
+
+        connection = None
+        try:
+            connection = database.get_connection()
+            cursor = connection.cursor()
+            cursor.execute("""
+                SELECT report_id, user_id, report_type, nama_barang,
+                       kategori, lokasi, waktu, hubungi, deskripsi,
+                       foto, status
+                FROM reports
+                WHERE status = ?
+                ORDER BY report_id DESC
+            """, ("Ditemukan",))
+            data = cursor.fetchall()
+
+            self.referensi_foto = []
+
+            if not data:
+                self.label(
+                    self.area_barang,
+                    "🌷 Belum ada barang yang berstatus Ditemukan.",
+                    18, COKELAT, "Georgia"
+                ).pack(pady=60)
+                return
+
+            for barang in data:
+                self.buat_kartu_barang(barang)
+
+        except Exception as error:
+            messagebox.showerror("Database", str(error))
+
+        finally:
+            if connection:
+                connection.close()
 
     def muat_daftar_barang(self):
         for widget in self.area_barang.winfo_children():
@@ -621,9 +676,10 @@ class HilangMuluApk(ctk.CTk):
                 wraplength=500, justify="left"
             ).pack(anchor="w", pady=3)
 
-        if barang["user_id"] == self.current_user["user_id"]:
+        if (barang["user_id"] == self.current_user["user_id"]
+                and barang["status"] == "Aktif"):
             self.tombol(
-                info, "✓ Ubah Status",
+                info, "✓ Barang Sudah Ditemukan",
                 lambda rid=barang["report_id"]:
                     self.ubah_status_laporan(rid)
             ).pack(anchor="w", pady=8)
@@ -631,8 +687,10 @@ class HilangMuluApk(ctk.CTk):
     # UBAH STATUS
 
     def ubah_status_laporan(self, report_id):
+        """Mengubah status laporan Aktif menjadi Ditemukan."""
         if not messagebox.askyesno(
-            "Konfirmasi", "Ubah status menjadi Tidak Aktif?"
+            "Konfirmasi",
+            "Apakah barang ini sudah berhasil ditemukan atau dikembalikan?"
         ):
             return
 
@@ -642,10 +700,13 @@ class HilangMuluApk(ctk.CTk):
             cursor = connection.cursor()
 
             cursor.execute("""
-                UPDATE reports SET status = ?
-                WHERE report_id = ? AND user_id = ? AND status = ?
+                UPDATE reports
+                SET status = ?
+                WHERE report_id = ?
+                  AND user_id = ?
+                  AND status = ?
             """, (
-                "Tidak Aktif", report_id,
+                "Ditemukan", report_id,
                 self.current_user["user_id"], "Aktif"
             ))
 
@@ -653,11 +714,17 @@ class HilangMuluApk(ctk.CTk):
             connection.commit()
 
             if berhasil:
-                messagebox.showinfo("Berhasil", "Status laporan diperbarui.")
-                self.muat_daftar_barang()
+                messagebox.showinfo(
+                    "Berhasil 🌷",
+                    "Laporan dipindahkan ke Dashboard Barang Ditemukan."
+                )
+                # Langsung pindah ke section Barang Ditemukan.
+                self.tampilkan_barang_ditemukan()
             else:
                 messagebox.showwarning(
-                    "Gagal", "Laporan tidak ditemukan atau sudah tidak aktif."
+                    "Tidak dapat diperbarui",
+                    "Laporan tidak ditemukan, bukan milik akun ini, "
+                    "atau statusnya sudah berubah."
                 )
 
         except Exception as error:
